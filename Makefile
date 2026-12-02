@@ -1,10 +1,11 @@
 .PHONY: build test clean run run-local run-auto run-download run-package-build run-package-test run-package-promote
 
 # Go parameters
+CGO_ENABLED ?= 0
 GOCMD=go
-GOBUILD=$(GOCMD) build
+GOBUILD=CGO_ENABLED=$(CGO_ENABLED) $(GOCMD) build
 GOCLEAN=$(GOCMD) clean
-GOTEST=$(GOCMD) test
+GOTEST=CGO_ENABLED=$(CGO_ENABLED) $(GOCMD) test
 GOGET=$(GOCMD) get
 BINARY_NAME=cdprun-host
 BINARY_PATH=bin/$(BINARY_NAME)
@@ -70,7 +71,7 @@ coverage:
 coverage-report: test
 	@echo "Coverage per package:"
 	@for pkg in $$(go list ./...); do \
-	  go test -cover -coverprofile=profile.out $$pkg > /dev/null; \
+	  $(GOTEST) -cover -coverprofile=profile.out $$pkg > /dev/null; \
 	  if [ -f profile.out ]; then \
 	    coverage=$$(go tool cover -func=profile.out | grep total: | awk '{print $$3}'); \
 	    echo "$$pkg: $$coverage"; \
@@ -78,7 +79,7 @@ coverage-report: test
 	  fi; \
 	done
 	@echo "\nOverall coverage:" 
-	@go test -coverprofile=coverage-all.out ./... > /dev/null
+	@$(GOTEST) -coverprofile=coverage-all.out ./... > /dev/null
 	@go tool cover -func=coverage-all.out | grep total:
 	@rm -f coverage-all.out
 
@@ -259,7 +260,7 @@ nodejs-rpm-build:
 		yum install -y --allowerasing ca-certificates git tar gzip findutils coreutils rpm-build rpmdevtools golang && yum clean all && \
 		go mod download && \
 		mkdir -p bin downloads packages && \
-		go build -o ./bin/cdprun ./cmd/runtime-cli/main.go && \
+		CGO_ENABLED=$(CGO_ENABLED) go build -o ./bin/cdprun ./cmd/runtime-cli/main.go && \
 		./bin/cdprun --log-level info download \
 			--runtime nodejs --version "$(NODEJS_VERSION)" --exact \
 			--platform linux-x64 --output json --output-dir ./downloads && \
