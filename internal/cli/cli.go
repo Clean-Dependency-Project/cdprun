@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -772,25 +773,20 @@ func downloadRuntime(c *cli.Context) error {
 	}
 
 	// Download each runtime
-	overallSuccess := 0
-	overallFailed := 0
-
-	for _, runtime := range runtimesToDownload {
+	failed := downloadEach(runtimesToDownload, func(runtime string) error {
 		stdout.Info("processing runtime", "runtime", runtime)
 
 		err := downloadSingleRuntime(c, manager, cfg, db, runtime, version, platformStrs, outputDir, concurrency, outputFormat, stdout, stderr)
 		if err != nil {
 			stderr.Error("runtime download failed", "runtime", runtime, "error", err)
-			overallFailed++
-			continue
 		}
-		overallSuccess++
-	}
+		return err
+	})
 
 	stdout.Info("all runtimes processed",
 		"total", len(runtimesToDownload),
-		"successful", overallSuccess,
-		"failed", overallFailed)
+		"successful", len(runtimesToDownload)-len(failed),
+		"failed", len(failed))
 
 	resolveResult, err := ResolvePackagingTargets(cfg, db, PackagingResolveOptions{RunID: runID})
 	if err != nil {
@@ -814,7 +810,42 @@ func downloadRuntime(c *cli.Context) error {
 		"run_id", runID,
 		"target_count", len(manifest.Targets))
 
-	return nil
+	return failedRuntimesError(failed, len(runtimesToDownload))
+}
+
+// downloadEach downloads every runtime, even after one fails, and returns the
+// names of the runtimes that failed, sorted.
+func downloadEach(runtimes []string, download func(runtime string) error) []string {
+	var failed []string
+	for _, runtime := range runtimes {
+		if err := download(runtime); err != nil {
+			failed = append(failed, runtime)
+		}
+	}
+	sort.Strings(failed)
+	return failed
+}
+
+// failedRuntimesError returns nil when no runtime failed.
+func failedRuntimesError(failed []string, total int) error {
+	if len(failed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("download failed for %d of %d runtimes: %s", len(failed), total, strings.Join(failed, ", "))
+}
+
+// downloadFailures counts what went wrong while downloading one runtime.
+type downloadFailures struct {
+	versions int // versions that could not be downloaded at all
+	files    int // files that failed to download, verify or scan
+}
+
+// err returns nil when nothing failed.
+func (f downloadFailures) err() error {
+	if f.versions == 0 && f.files == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d versions and %d files failed to download, verify or scan", f.versions, f.files)
 }
 
 // downloadSingleRuntime handles downloading a single runtime
@@ -984,6 +1015,7 @@ func downloadSingleRuntime(c *cli.Context, manager *runtime.Manager, cfg *config
 	var allResults []DownloadResult
 	totalSuccess := 0
 	totalFailed := 0
+	failedFiles := 0
 
 	// Collect all successful downloads for aggregated release
 	var successfulVersions []versionDownload
@@ -1094,6 +1126,8 @@ func downloadSingleRuntime(c *cli.Context, manager *runtime.Manager, cfg *config
 			})
 		}
 
+		failedFiles += len(results) - successCount
+
 		stdout.Info("version download summary",
 			"runtime", runtimeName,
 			"version", versionInfo.Version,
@@ -1135,11 +1169,9 @@ func downloadSingleRuntime(c *cli.Context, manager *runtime.Manager, cfg *config
 			return fmt.Errorf("failed to marshal JSON: %w", err)
 		}
 		fmt.Println(string(output))
-		return nil
 	}
 
-	// No text output - all output is via structured logging (JSON)
-	return nil
+	return downloadFailures{versions: totalFailed, files: failedFiles}.err()
 }
 
 // getClassifiersFromPlatforms extracts platform classifiers for display.
