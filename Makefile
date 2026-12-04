@@ -15,7 +15,7 @@ ROOT_BINARY_PATH=bin/$(ROOT_BINARY_NAME)
 
 all: test build
 
-build: lint test
+build: test
 	@echo "Building host binary ($(BINARY_NAME))..."
 	@mkdir -p bin
 	@$(GOBUILD) -o $(BINARY_PATH) ./cmd/runtime-cli/main.go
@@ -42,22 +42,14 @@ clean:
 	rm -f *.out
 	rm -f *.zip *.tar.gz *.tar.xz *.tar.bz2 *.tar.lzma *.tar.lz *.tar.lzo *.tgz
 	rm -f cdprun-demo-linux-amd64 cdprun-demo-windows-amd64.exe cdprun-demo-darwin-amd64
-	rm -rf bin/ dist/
+	rm -rf bin/ dist/ tools/bin/
 
-# golangci-lint into ./bin. Version matches CI.
-GOLANGCI_LINT_VERSION ?= v2.14.0
-
+# Built from tools/go.mod so dependency overrides (e.g. quarantined versions) apply.
 tools:
-	@mkdir -p bin
-	@if [ "$$(bin/golangci-lint version --short 2>/dev/null)" = "$(patsubst v%,%,$(GOLANGCI_LINT_VERSION))" ]; then \
-		echo "golangci-lint $(GOLANGCI_LINT_VERSION) already installed at $(CURDIR)/bin/golangci-lint"; \
-	else \
-		echo "Installing golangci-lint $(GOLANGCI_LINT_VERSION)..."; \
-		GOBIN="$(CURDIR)/bin" $(GOCMD) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
-	fi
+	@cd tools && $(GOCMD) build -o bin/golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
 lint: tools
-	@bin/golangci-lint run --timeout=5m
+	@tools/bin/golangci-lint run --timeout=5m
 
 # Install dependencies
 deps:
