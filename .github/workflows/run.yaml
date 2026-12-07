@@ -53,7 +53,9 @@ jobs:
           echo "Repository: ${{ github.repository }}"
           make run
 
+      # make run can fail after a partial download; still save the database.
       - name: Verify packaging outputs
+        if: ${{ !cancelled() }}
         run: |
           echo "Artifacts directory:"
           ls -la artifacts/ || echo "No artifacts directory"
@@ -62,6 +64,8 @@ jobs:
           ls -la packages/ || echo "No packages directory"
 
       - name: Verify downloads and database
+        id: verify-db
+        if: ${{ !cancelled() }}
         run: |
           echo "Database file:"
           ls -lh downloads.db
@@ -94,6 +98,7 @@ jobs:
           ls -la downloads/ || echo "No downloads directory"
 
       - name: Upload downloads.db to GHCR
+        if: ${{ !cancelled() && steps.verify-db.outcome == 'success' }}
         run: |
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           echo "Uploading database to ghcr.io/${REPO_LOWER}/downloads-db:latest"
@@ -102,7 +107,8 @@ jobs:
   deploy-site:
     name: Deploy Site to GitHub Pages
     runs-on: ubuntu-latest
-    if: ${{ github.ref_name == 'main' }}
+    # Publish the saved database even when the download job failed.
+    if: ${{ !cancelled() && github.ref_name == 'main' }}
     needs: download-runtimes
     permissions:
       contents: read
