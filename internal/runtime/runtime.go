@@ -164,6 +164,7 @@ type Manager struct {
 	db            *storage.DB
 	config        *config.Config
 	clamavScanner clamav.Scanner
+	skipScan      bool
 	runID         string
 }
 
@@ -201,32 +202,30 @@ func computeFileSHA256(filePath string) (string, error) {
 }
 
 // SetConfig sets the configuration for the manager.
-// This enables ClamAV scanning if configured.
 func (m *Manager) SetConfig(cfg *config.Config) {
 	m.config = cfg
 }
 
-// initClamAVScanner initializes ClamAV scanner if enabled in config for the given runtime.
+// SkipMalwareScan turns off the ClamAV scan for this manager.
+func (m *Manager) SkipMalwareScan() {
+	m.skipScan = true
+}
+
+// initClamAVScanner initializes the ClamAV scanner.
 func (m *Manager) initClamAVScanner(runtimeName string) error {
-	if m.config == nil {
+	if m.skipScan || m.clamavScanner != nil {
 		return nil
 	}
 
-	rtConfig, exists := m.config.GetRuntimeConfig(runtimeName)
-	if !exists || !rtConfig.Verification.Enabled || !rtConfig.Verification.Methods.ClamAV.Enabled {
-		return nil
-	}
-
-	// Initialize ClamAV scanner if not already done
-	if m.clamavScanner == nil {
-		runner := clamav.NewRealCommandRunner()
-		image := rtConfig.Verification.Methods.ClamAV.Image
-		if image == "" {
-			image = "clamav/clamav-debian:latest"
+	image := "clamav/clamav-debian:latest"
+	if m.config != nil {
+		rtConfig, exists := m.config.GetRuntimeConfig(runtimeName)
+		if exists && rtConfig.Verification.Methods.ClamAV.Image != "" {
+			image = rtConfig.Verification.Methods.ClamAV.Image
 		}
-		m.clamavScanner = clamav.NewDockerScanner(runner, image, m.stdout)
-		m.stdout.Info("initialized ClamAV scanner", "image", image)
 	}
+	m.clamavScanner = clamav.NewDockerScanner(clamav.NewRealCommandRunner(), image, m.stdout)
+	m.stdout.Info("initialized ClamAV scanner", "image", image)
 
 	return nil
 }

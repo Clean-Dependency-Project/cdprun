@@ -638,6 +638,7 @@ func TestManager_DownloadRuntime(t *testing.T) {
 	_ = registry.Register("python", provider)
 
 	manager := NewManager(registry, db, slog.Default(), slog.Default())
+	manager.SkipMalwareScan() // no Docker in tests
 	manager.SetRunID("test-run-123")
 
 	// Create version info to pass to DownloadRuntime
@@ -1731,6 +1732,7 @@ func TestManager_DownloadRuntime_NoVerification(t *testing.T) {
 	_ = registry.Register("python", provider)
 
 	manager := NewManager(registry, nil, slog.Default(), slog.Default())
+	manager.SkipMalwareScan() // no Docker in tests
 	versionInfo := createTestVersionInfo("3.13", true)
 
 	downloadResults, err := manager.DownloadRuntime(
