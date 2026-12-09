@@ -128,6 +128,11 @@ func NewApp() *cli.App {
 						Value: true,
 						Usage: "verify downloads using checksums",
 					},
+					&cli.BoolFlag{
+						Name:    "skip-malware-scan",
+						Usage:   "skip the ClamAV scan",
+						EnvVars: []string{"CDPRUN_SKIP_MALWARE_SCAN"},
+					},
 					&cli.StringFlag{
 						Name:  "output",
 						Value: "text",
@@ -738,6 +743,11 @@ func downloadRuntime(c *cli.Context) error {
 	if err != nil {
 		stderr.Error("failed to initialize manager", "error", err)
 		return fmt.Errorf("failed to initialize manager: %w", err)
+	}
+
+	if c.Bool("skip-malware-scan") {
+		stderr.Warn("malware scan skipped: files are recorded without a ClamAV scan")
+		manager.SkipMalwareScan()
 	}
 
 	runID, err := newRunID()

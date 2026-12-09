@@ -22,7 +22,6 @@ var (
 	ErrChecksumAlgorithmRequired = errors.New("checksum_algorithm is required when checksum is enabled")
 	ErrChecksumPatternRequired   = errors.New("checksum_pattern is required when checksum is enabled")
 	ErrSignaturePatternRequired  = errors.New("signature_pattern is required when gpg is enabled")
-	ErrClamAVImageRequired       = errors.New("clamav image is required when clamav is enabled")
 	ErrPackagingTargetsRequired  = errors.New("packaging.targets is required when packaging is enabled")
 )
 
@@ -202,8 +201,7 @@ type GPGVerification struct {
 
 // ClamAVVerification represents ClamAV malware scanning configuration.
 type ClamAVVerification struct {
-	Enabled           bool   `yaml:"enabled"`
-	Image             string `yaml:"image"` // Docker image, e.g., "clamav/clamav-debian:latest"
+	Image             string `yaml:"image"`
 	DeleteOnDetection bool   `yaml:"delete_on_detection"`
 }
 
@@ -382,11 +380,6 @@ func (v *Verification) Validate() error {
 			return ErrSignaturePatternRequired
 		}
 		// GPG keyserver is optional, defaults can be used
-	}
-	if v.Methods.ClamAV.Enabled {
-		if v.Methods.ClamAV.Image == "" {
-			return ErrClamAVImageRequired
-		}
 	}
 	if err := v.Methods.Sigstore.Validate(); err != nil {
 		return fmt.Errorf("sigstore: %w", err)

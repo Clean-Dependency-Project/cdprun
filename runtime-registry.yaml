@@ -74,7 +74,6 @@ runtimes:
               cert_identity: "hugo@python.org"
               oidc_issuer: "https://github.com/login/oauth"
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: "python"
@@ -150,7 +149,6 @@ runtimes:
          enabled: true
          signature_pattern: "SHASUMS256.txt.asc"
        clamav:
-         enabled: true
          image: "clamav/clamav-debian:latest"
    endoflife:
      product_name: "nodejs"
@@ -210,7 +208,6 @@ runtimes:
           enabled: true
           signature_pattern: "*.sig"
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
       audit_logging:
         enabled: true
@@ -270,7 +267,6 @@ runtimes:
           enabled: true
           signature_pattern: ".asc"
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: "tomcat"
@@ -345,7 +341,6 @@ runtimes:
           enabled: true
           signature_pattern: ".asc"
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: "yarn"
@@ -417,7 +412,6 @@ runtimes:
           enabled: false
           signature_pattern: ""
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: "vscode"
@@ -474,7 +468,6 @@ runtimes:
           enabled: false
           signature_pattern: ""
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: ""
@@ -531,7 +524,6 @@ runtimes:
           enabled: false
           signature_pattern: ""
         clamav:
-          enabled: true
           image: "clamav/clamav-debian:latest"
     endoflife:
       product_name: ""
