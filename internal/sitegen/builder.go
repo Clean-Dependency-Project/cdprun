@@ -120,22 +120,42 @@ func buildPatchVersionModels(major, minor int, patchMap map[int][]ReleaseWithArt
 			return releases[i].Release.CreatedAt.After(releases[j].Release.CreatedAt)
 		})
 
-		var releaseModels []ReleaseModel
-		for _, rel := range releases {
-			// Filter artifacts to only include those matching this OS
-			releaseModels = append(releaseModels, buildReleaseModelForOS(rel, osName))
-		}
+		// 2026.3.0.1 and 2026.3.0.2 share patch 0, so group by the version string.
+		for _, sameVersion := range groupByVersion(releases) {
+			var releaseModels []ReleaseModel
+			for _, rel := range sameVersion {
+				// Filter artifacts to only include those matching this OS
+				releaseModels = append(releaseModels, buildReleaseModelForOS(rel, osName))
+			}
 
-		versionModels = append(versionModels, VersionModel{
-			Major:    major,
-			Minor:    minor,
-			Patch:    patch,
-			Version:  releases[0].Release.Version,
-			Releases: releaseModels,
-		})
+			versionModels = append(versionModels, VersionModel{
+				Major:    major,
+				Minor:    minor,
+				Patch:    patch,
+				Version:  sameVersion[0].Release.Version,
+				Releases: releaseModels,
+			})
+		}
 	}
 
 	return versionModels
+}
+
+// groupByVersion splits releases by version string and keeps input order.
+func groupByVersion(releases []ReleaseWithArtifacts) [][]ReleaseWithArtifacts {
+	index := make(map[string]int)
+
+	var groups [][]ReleaseWithArtifacts
+	for _, rel := range releases {
+		i, seen := index[rel.Release.Version]
+		if !seen {
+			i = len(groups)
+			index[rel.Release.Version] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], rel)
+	}
+	return groups
 }
 
 // buildReleaseModelForOS converts a ReleaseWithArtifacts into a ReleaseModel,
@@ -242,12 +262,14 @@ func appendReleaseOnce(listed []ReleaseWithArtifacts, rel ReleaseWithArtifacts) 
 	return append(listed, rel)
 }
 
+// releaseIdentity includes the version because split rows share an id and a tag.
 func releaseIdentity(rel ReleaseWithArtifacts) string {
+	version := rel.Release.Version
 	if rel.Release.ID != 0 {
-		return fmt.Sprintf("id:%d", rel.Release.ID)
+		return fmt.Sprintf("id:%d|%s", rel.Release.ID, version)
 	}
 	if rel.Release.ReleaseTag != "" {
-		return "tag:" + rel.Release.ReleaseTag
+		return "tag:" + rel.Release.ReleaseTag + "|" + version
 	}
 	return fmt.Sprintf("%s|%s|%s|%s",
 		rel.Release.Runtime,

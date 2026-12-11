@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -62,6 +63,125 @@ func TestBuildModel_ListsWindowsZipAndExeOnce(t *testing.T) {
 	artifacts := versions[0].Releases[0].Artifacts
 	if len(artifacts) != 2 {
 		t.Fatalf("artifacts = %d, want zip and exe", len(artifacts))
+	}
+}
+
+func TestBuildModel_KeepsVersionsThatShareAPatchApart(t *testing.T) {
+	newest := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+
+	pycharm := func(version string, created time.Time) ReleaseWithArtifacts {
+		filename := "pycharm-" + version + "-mac-aarch64.dmg"
+		return ReleaseWithArtifacts{
+			Release: storage.Release{
+				Runtime:     "pycharm",
+				Version:     version,
+				SemverMajor: 2026,
+				SemverMinor: 3,
+				SemverPatch: 0,
+				ReleaseTag:  "pycharm-multi-" + created.Format("20060102"),
+				CreatedAt:   created,
+			},
+			Artifacts: storage.ReleaseArtifacts{
+				Platforms: []storage.PlatformArtifact{
+					{
+						Platform:     "mac-aarch64",
+						PlatformOS:   "mac",
+						PlatformArch: "aarch64",
+						Binary: &storage.ArtifactFile{
+							Filename: filename,
+							URL:      "https://example.com/" + filename,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	model := BuildModel([]ReleaseWithArtifacts{
+		pycharm("2026.3", newest.AddDate(0, 0, -19)),
+		pycharm("2026.3.0.2", newest),
+		pycharm("2026.3.0.1", newest.AddDate(0, 0, -5)),
+		pycharm("2026.3.0.1", newest.AddDate(0, 0, -4)), // released twice
+	})
+
+	if len(model.Runtimes) != 1 || len(model.Runtimes[0].Platforms) != 1 {
+		t.Fatalf("model = %+v", model)
+	}
+
+	type listed struct {
+		version  string
+		releases int
+		file     string
+	}
+	var got []listed
+	for _, v := range model.Runtimes[0].Platforms[0].Versions {
+		if v.Major != 2026 || v.Minor != 3 || v.Patch != 0 {
+			t.Errorf("version %s has semver %d.%d.%d, want 2026.3.0", v.Version, v.Major, v.Minor, v.Patch)
+		}
+		got = append(got, listed{
+			version:  v.Version,
+			releases: len(v.Releases),
+			file:     v.Releases[0].Artifacts[0].Binary.Filename,
+		})
+	}
+
+	want := []listed{
+		{version: "2026.3.0.2", releases: 1, file: "pycharm-2026.3.0.2-mac-aarch64.dmg"},
+		{version: "2026.3.0.1", releases: 2, file: "pycharm-2026.3.0.1-mac-aarch64.dmg"},
+		{version: "2026.3", releases: 1, file: "pycharm-2026.3-mac-aarch64.dmg"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("versions =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestBuildModel_KeepsSplitVersionsOfOneRelease(t *testing.T) {
+	created := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	one := func(version, filename string) ReleaseWithArtifacts {
+		return ReleaseWithArtifacts{
+			Release: storage.Release{
+				ID:          7,
+				Runtime:     "pycharm",
+				Version:     version,
+				SemverMajor: 2026,
+				SemverMinor: 3,
+				SemverPatch: 0,
+				ReleaseTag:  "pycharm-multi-20261125",
+				CreatedAt:   created,
+			},
+			Artifacts: storage.ReleaseArtifacts{
+				Platforms: []storage.PlatformArtifact{
+					{
+						PlatformOS: "linux",
+						Binary: &storage.ArtifactFile{
+							Filename: filename,
+							URL:      "https://example.com/" + filename,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	model := BuildModel([]ReleaseWithArtifacts{
+		one("2026.3", "pycharm-2026.3-linux-x64.tar.gz"),
+		one("2026.3.0.1", "pycharm-2026.3.0.1-linux-x64.tar.gz"),
+		one("2026.3.0.2", "pycharm-2026.3.0.2-linux-x64.tar.gz"),
+	})
+
+	versions := model.Runtimes[0].Platforms[0].Versions
+	if len(versions) != 3 {
+		t.Fatalf("versions = %d, want 3", len(versions))
+	}
+	for _, v := range versions {
+		if len(v.Releases) != 1 || len(v.Releases[0].Artifacts) != 1 {
+			t.Fatalf("version %s releases = %+v", v.Version, v.Releases)
+		}
+		file := v.Releases[0].Artifacts[0].Binary.Filename
+		want := "pycharm-" + v.Version + "-linux-x64.tar.gz"
+		if file != want {
+			t.Errorf("version %s file = %q, want %q", v.Version, file, want)
+		}
 	}
 }
 
@@ -672,6 +792,30 @@ func TestMatchesVersion(t *testing.T) {
 			version:  "21.0.12+8",
 			want:     false,
 		},
+		{
+			name:     "pycharm shorter version does not take the longer installer",
+			filename: "pycharm-2026.3.0.1-linux-x64.tar.gz",
+			version:  "2026.3",
+			want:     false,
+		},
+		{
+			name:     "pycharm shorter version matches its own installer",
+			filename: "pycharm-2026.3-linux-x64.tar.gz",
+			version:  "2026.3",
+			want:     true,
+		},
+		{
+			name:     "pycharm longer version matches its own installer",
+			filename: "pycharm-2026.3.0.1-linux-x64.tar.gz",
+			version:  "2026.3.0.1",
+			want:     true,
+		},
+		{
+			name:     "temurin build suffix is part of the version",
+			filename: "OpenJDK21U-jdk_x64_mac_hotspot_21.0.12_8.pkg",
+			version:  "21.0.12",
+			want:     false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -680,6 +824,64 @@ func TestMatchesVersion(t *testing.T) {
 				t.Fatalf("matchesVersion(%q, %q) = %v, want %v", tt.filename, tt.version, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadReleases_PycharmShorterVersionKeepsItsOwnInstaller(t *testing.T) {
+	reader := &mockReleaseReader{
+		releases: []storage.Release{
+			{
+				Runtime:    "pycharm",
+				Version:    "2026.3,2026.3.0.1,2026.3.0.2",
+				ReleaseTag: "pycharm-multi-20261125T000000Z",
+				Artifacts: `{
+					"platforms": [
+						{
+							"platform": "linux-x64",
+							"platform_os": "linux",
+							"platform_arch": "x64",
+							"binary": {"filename": "pycharm-2026.3-linux-x64.tar.gz", "size": 1, "url": "https://example.com/2026.3"}
+						},
+						{
+							"platform": "linux-x64",
+							"platform_os": "linux",
+							"platform_arch": "x64",
+							"binary": {"filename": "pycharm-2026.3.0.1-linux-x64.tar.gz", "size": 1, "url": "https://example.com/2026.3.0.1"}
+						},
+						{
+							"platform": "linux-x64",
+							"platform_os": "linux",
+							"platform_arch": "x64",
+							"binary": {"filename": "pycharm-2026.3.0.2-linux-x64.tar.gz", "size": 1, "url": "https://example.com/2026.3.0.2"}
+						}
+					]
+				}`,
+			},
+		},
+	}
+
+	got, err := LoadReleases(reader)
+	if err != nil {
+		t.Fatalf("LoadReleases() error = %v", err)
+	}
+
+	byVersion := make(map[string][]string)
+	for _, rel := range got {
+		for _, platform := range rel.Artifacts.Platforms {
+			if platform.Binary == nil {
+				continue
+			}
+			byVersion[rel.Release.Version] = append(byVersion[rel.Release.Version], platform.Binary.Filename)
+		}
+	}
+
+	want := map[string][]string{
+		"2026.3":     {"pycharm-2026.3-linux-x64.tar.gz"},
+		"2026.3.0.1": {"pycharm-2026.3.0.1-linux-x64.tar.gz"},
+		"2026.3.0.2": {"pycharm-2026.3.0.2-linux-x64.tar.gz"},
+	}
+	if !reflect.DeepEqual(byVersion, want) {
+		t.Errorf("artifacts =\n%#v\nwant\n%#v", byVersion, want)
 	}
 }
 

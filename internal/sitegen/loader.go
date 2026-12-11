@@ -144,9 +144,13 @@ func adoptiumFilenameVersion(version string) string {
 }
 
 // matchesVersion reports whether filename contains version as a bounded substring.
-// The match must not be a prefix of a longer numeric token, so "3.12.12" does
-// not match "python-3.12.123-macos11.pkg".
+// The match must not sit inside a longer version, so "3.12.12" does not match
+// "python-3.12.123-macos11.pkg" and "2026.3" does not match
+// "pycharm-2026.3.0.1-linux.tar.gz".
 func matchesVersion(filename, version string) bool {
+	if version == "" {
+		return false
+	}
 	idx := 0
 	for {
 		i := strings.Index(filename[idx:], version)
@@ -155,7 +159,7 @@ func matchesVersion(filename, version string) bool {
 		}
 		start := idx + i
 		end := start + len(version)
-		if !isVersionDigit(filename, start-1) && !isVersionDigit(filename, end) {
+		if !versionContinues(filename, start, end) {
 			return true
 		}
 		idx = start + 1
@@ -163,6 +167,27 @@ func matchesVersion(filename, version string) bool {
 			return false
 		}
 	}
+}
+
+// versionContinues reports whether [start, end) is part of a longer version.
+func versionContinues(filename string, start, end int) bool {
+	return versionExtends(filename, start-1, -1) || versionExtends(filename, end, 1)
+}
+
+// versionExtends reports whether the version continues from pos.
+// dir is -1 before the match and 1 after it.
+func versionExtends(filename string, pos, dir int) bool {
+	if isVersionDigit(filename, pos) {
+		return true
+	}
+	return versionJoiner(filename, pos) && isVersionDigit(filename, pos+dir)
+}
+
+func versionJoiner(s string, i int) bool {
+	if i < 0 || i >= len(s) {
+		return false
+	}
+	return s[i] == '.' || s[i] == '_'
 }
 
 // isVersionDigit reports whether the byte at position i in s is an ASCII digit.
